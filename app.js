@@ -677,7 +677,7 @@ async function runSearch(q) {
   try {
     for (const base of SEARCH_ENDPOINTS) {
       try {
-        const res = await fetch(`${base}?q=${encodeURIComponent(query)}`, {
+        const res = await fetch(`${base}?q=${encodeURIComponent(query)}&filter=songs`, {
           signal: searchAbort.signal
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
