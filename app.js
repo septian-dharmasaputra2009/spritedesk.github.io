@@ -7,8 +7,8 @@ const DEFAULT_CONFIG = {
   version: "1.2.0",
   name: "SpriteDesk",
   assets: {
-    base: "base.png",
-    eyesSheet: "eyes-sheet.png"
+    base: "base-day.png",
+    eyesSheet: "eyes-sheet-day.png"
   },
   layout: {
     type: "horizontal_strip",
@@ -109,22 +109,50 @@ function updateEyesGeometry() {
   });
 }
 
+const THEMES = {"day": {"assets": {"base": "base-day.png", "eyesSheet": "eyes-sheet-day.png"}, "layout": {"type": "horizontal_strip", "frameCount": 5, "frameWidth": 209}, "calibration": {"xPercent": 53.8, "yPercent": 32.8, "scale": 0.65, "softRadialEdgeMask": {"enabled": true, "percent": 68}}}, "night": {"assets": {"base": "base-night.png", "eyesSheet": "eyes-sheet-night.png"}, "layout": {"type": "horizontal_strip", "frameCount": 5, "frameWidth": 201}, "calibration": {"xPercent": 53.4, "yPercent": 32.0, "scale": 0.65, "softRadialEdgeMask": {"enabled": true, "percent": 85}}}};
 const CAL_KEY = "spritedesk.kalibrasi";
-function bindCalibration() {
-  try { Object.assign(spriteState.cfg.calibration, JSON.parse(localStorage.getItem(CAL_KEY))); } catch {}
-  updateEyesGeometry();
-  for (const key of ["xPercent", "yPercent", "scale"]) {
+const calKeys = ["xPercent", "yPercent", "scale"];
+let theme = "day";
+
+function setTheme(name) {
+  theme = name;
+  const t = THEMES[name];
+  const cal = { ...t.calibration };
+  try { Object.assign(cal, JSON.parse(localStorage.getItem(`${CAL_KEY}.${name}`))); } catch {}
+  spriteState.cfg.calibration = cal;
+  spriteState.cfg.layout = { ...spriteState.cfg.layout, ...t.layout };
+  dom.baseImage.src = resolveAssetPath(t.assets.base);
+  dom.eyesSheetImg.src = resolveAssetPath(t.assets.eyesSheet);
+  const p = cal.softRadialEdgeMask.percent;
+  const mask = `radial-gradient(ellipse at center, #000 ${p - 18}%, rgba(0,0,0,.45) ${p}%, transparent 100%)`;
+  dom.eyesWrap.style.maskImage = dom.eyesWrap.style.webkitMaskImage = mask;
+  dom.appShell.classList.toggle("night", name === "night");
+  for (const key of calKeys) {
     const input = document.getElementById(`cal_${key}`);
-    const out = input.nextElementSibling;
-    input.value = spriteState.cfg.calibration[key];
-    out.textContent = input.value;
+    input.value = cal[key];
+    input.nextElementSibling.textContent = cal[key];
+  }
+  updateEyesGeometry();
+}
+
+function bindCalibration() {
+  for (const key of calKeys) {
+    const input = document.getElementById(`cal_${key}`);
     input.addEventListener("input", () => {
-      spriteState.cfg.calibration[key] = Number(input.value);
-      out.textContent = input.value;
+      const cal = spriteState.cfg.calibration;
+      cal[key] = Number(input.value);
+      input.nextElementSibling.textContent = input.value;
       updateEyesGeometry();
-      try { localStorage.setItem(CAL_KEY, JSON.stringify(spriteState.cfg.calibration)); } catch {}
+      try { localStorage.setItem(`${CAL_KEY}.${theme}`, JSON.stringify(cal)); } catch {}
     });
   }
+}
+
+async function loadThemes() {
+  let raw = {};
+  try { raw = await (await fetch("SD/sprites.json")).json(); } catch {} // file:// memakai nilai bawaan
+  Object.assign(THEMES, raw.themes);
+  applyConfig({ hitbox: raw.hitbox || DEFAULT_CONFIG.hitbox, timingsMs: raw.timingsMs });
 }
 
 function renderSpriteFrame() {
@@ -363,11 +391,11 @@ function el(tag, cls, text, action) {
   return node;
 }
 
-function dragRow(handle, li) {
+function dragRow(handle, li, done) {
   handle.addEventListener("pointerdown", (e) => {
     e.stopPropagation();
     handle.setPointerCapture(e.pointerId);
-    const list = $("queue");
+    const list = li.parentNode;
     const move = (ev) => {
       const rows = [...list.children].filter((r) => r !== li);
       const before = rows.find((r) => {
@@ -383,7 +411,7 @@ function dragRow(handle, li) {
     };
     const end = () => {
       handle.removeEventListener("pointermove", move);
-      lib.queue = [...list.children].map((r) => r.dataset.id);
+      done([...list.children].map((r) => r.dataset.id));
       save();
       render();
     };
@@ -392,7 +420,7 @@ function dragRow(handle, li) {
   });
 }
 
-const openCards = new Set();
+let view = "Semua lagu";
 const unique = (list) => [...new Set(list)];
 lib.all = unique([...(lib.all || []), ...lib.queue, ...lib.loved, ...Object.values(lib.playlists).flat()]);
 const commit = () => { save(); render(); };
@@ -466,40 +494,55 @@ function listMenu(name) {
   sheet(name, [
     ["Ganti nama", () => sheet("Ganti nama", [], (next) => {
       lib.playlists = Object.fromEntries(Object.entries(lib.playlists).map(([k, v]) => [k === name ? next : k, v]));
-      if (openCards.delete(name)) openCards.add(next);
+      view = next;
       commit();
     }, name)],
-    ["Tambah lagu dari HP", () => { target = name; $("filePick").click(); }],
-    ["Hapus playlist", () => sheet(`Hapus "${name}"?`, [["Ya, hapus", () => { delete lib.playlists[name]; commit(); }]])]
+        ["Hapus playlist", () => sheet(`Hapus "${name}"?`, [["Ya, hapus", () => { delete lib.playlists[name]; view = "Semua lagu"; commit(); }]])]
   ]);
 }
 
-function card([name, ids], n) {
-  const li = el("li", "", "");
-  const open = openCards.has(name);
-  const head = el("div", "head", "");
-  head.append(el("button", "name", `${open ? "▾" : "▸"} ${name} (${ids.length})`, () => {
-    if (!openCards.delete(name)) openCards.add(name);
-    render();
-  }));
-  if (n > 1) head.append(el("button", "act", "⋮", () => listMenu(name)));
-  li.append(head);
-  if (!open) return li;
-  const body = el("ul", "", "");
-  for (const id of ids) {
-    const row = el("li", "", "");
-    row.append(el("button", id === current ? "name on" : "name", title(id), () => {
-      lib.queue = [...ids];
-      save();
-      load(id, true);
-    }), el("button", "act", "⋮", () => songMenu(id, name)));
-    body.append(row);
-  }
-  if (n === 0) body.append(
-    el("button", "chip", "Pilih folder lagu", () => { target = null; $("folderPick").click(); }),
-    el("button", "chip", "+ Tambah lagu", () => { target = null; $("filePick").click(); }));
-  li.append(body);
+const allLists = () => ({ "Semua lagu": lib.all, "Disukai": lib.loved, ...lib.playlists });
+
+function newList() {
+  sheet("Playlist baru", [], (name) => { lib.playlists[name] = []; view = name; commit(); });
+}
+
+function toggleLove(id) {
+  if (!id) return;
+  lib.loved = lib.loved.includes(id) ? lib.loved.filter((x) => x !== id) : [...lib.loved, id];
+  commit();
+}
+
+function setOrder(ids) {
+  if (view === "Semua lagu") lib.all = ids;
+  else if (view === "Disukai") lib.loved = ids;
+  else lib.playlists[view] = ids;
+  commit();
+}
+
+function songCard(id, ids) {
+  const li = el("li", id === current ? "on" : "", "");
+  li.dataset.id = id;
+  const handle = el("button", "act drag", "⠿");
+  dragRow(handle, li, setOrder);
+  const play = () => { lib.queue = [...ids]; save(); load(id, true); };
+  const cut = title(id).indexOf(" - ");
+  const name = el("button", "name", cut > 0 ? title(id).slice(cut + 3) : title(id), play);
+  name.append(el("small", "", cut > 0 ? title(id).slice(0, cut) : "Artis tidak diketahui"));
+  const playing = id === current && !audio.paused;
+  li.append(handle, el("button", "act", playing ? "ılı" : "▶", play), name,
+    el("button", "act", lib.loved.includes(id) ? "♥" : "♡", () => toggleLove(id)),
+    el("button", "act", "⋮", () => songMenu(id, view)));
   return li;
+}
+
+function renderLibrary() {
+  const lists = allLists();
+  if (!Object.hasOwn(lists, view)) view = "Semua lagu";
+  const ids = lists[view];
+  $("btnPick").textContent = `${view} (${ids.length}) ▾`;
+  $("btnManage").hidden = !Object.hasOwn(lib.playlists, view);
+  $("songs").replaceChildren(...ids.map((id) => songCard(id, ids)));
 }
 
 function render(message) {
@@ -514,7 +557,7 @@ function render(message) {
     const li = el("li", "", "");
     li.dataset.id = id;
     const handle = el("button", "act drag", "≡");
-    dragRow(handle, li);
+    dragRow(handle, li, (ids) => { lib.queue = ids; });
     li.append(handle,
       el("button", id === current ? "name on" : "name", title(id), () => load(id, true)),
       el("button", "act", "✕", () => {
@@ -526,7 +569,7 @@ function render(message) {
     return li;
   }));
 
-  $("playlists").replaceChildren(...[["Semua lagu", lib.all], ["Disukai", lib.loved], ...Object.entries(lib.playlists)].map(card));
+  renderLibrary();
 }
 
 // ---------- Tombol kembali HP ----------
@@ -545,9 +588,8 @@ const THEME_KEY = "spritedesk.tema";
 function applyTheme() {
   const choice = $("themeSel").value;
   const hour = new Date().getHours();
-  const theme = choice !== "auto" ? choice : hour >= 5 && hour < 15 ? "cerah" : hour >= 15 && hour < 19 ? "sore" : "malam";
-  dom.appShell.classList.toggle("sore", theme === "sore");
-  dom.appShell.classList.toggle("malam", theme === "malam");
+  const name = THEMES[choice] ? choice : hour >= 5 && hour < 18 ? "day" : "night";
+  if (name !== theme) setTheme(name);
 }
 
 function bindExtras() {
@@ -556,7 +598,6 @@ function bindExtras() {
     try { localStorage.setItem(THEME_KEY, $("themeSel").value); } catch {}
     applyTheme();
   });
-  applyTheme();
   setInterval(applyTheme, 30000);
   document.addEventListener("visibilitychange", applyTheme);
   $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) closeSheet(); });
@@ -645,25 +686,34 @@ function bindEvents() {
   });
   dom.btnPrev.addEventListener("click", () => step(-1));
   dom.btnNext.addEventListener("click", () => step(1));
+  const modes = ["Mati", "Semua", "1 lagu"];
+  let mode = 0;
+  try { mode = Number(localStorage.getItem("spritedesk.ulang")) % 3 || 0; } catch {}
+  const showMode = () => {
+    audio.loop = mode === 2;
+    $("loopText").textContent = modes[mode];
+    dom.btnLoop.classList.toggle("active", mode > 0);
+    dom.btnLoop.setAttribute("aria-label", `Ulangi: ${["mati", "semua lagu di antrean", "satu lagu"][mode]}`);
+  };
   dom.btnLoop.addEventListener("click", () => {
-    audio.loop = !audio.loop;
-    dom.btnLoop.classList.toggle("active", audio.loop);
+    mode = (mode + 1) % 3;
+    try { localStorage.setItem("spritedesk.ulang", mode); } catch {}
+    showMode();
   });
-  dom.btnLove.addEventListener("click", () => {
-    if (!current) return;
-    lib.loved = lib.loved.includes(current) ? lib.loved.filter((x) => x !== current) : [...lib.loved, current];
-    save();
-    render();
+  showMode();
+  audio.addEventListener("ended", () => {
+    if (mode === 1 || lib.queue.indexOf(current) < lib.queue.length - 1) step(1);
   });
+  dom.btnLove.addEventListener("click", () => toggleLove(current));
 
   const icon = () => {
     dom.eqBars.classList.toggle("playing", !audio.paused);
+    renderLibrary();
     dom.playIcon.innerHTML = audio.paused ? '<path d="M8 5v14l11-7z"></path>' : '<path d="M6 5h4v14H6zm8 0h4v14h-4z"></path>';
   };
   audio.addEventListener("play", icon);
   audio.addEventListener("pause", icon);
   audio.addEventListener("emptied", icon);
-  audio.addEventListener("ended", () => step(1));
   audio.addEventListener("loadedmetadata", () => {
     dom.seekBar.max = audio.duration;
     dom.timeTotal.textContent = formatTime(audio.duration);
@@ -687,19 +737,28 @@ function bindEvents() {
   $("btnAdd").addEventListener("click", () => { target = null; $("filePick").click(); });
   $("filePick").addEventListener("change", (e) => addFiles(e.target));
   $("folderPick").addEventListener("change", (e) => addFiles(e.target));
-  $("btnNew").addEventListener("click", () => sheet("Playlist baru", [], (name) => {
-    lib.playlists[name] = [];
-    openCards.add(name);
-    commit();
-  }));
+  $("btnPick").addEventListener("click", () => sheet("Pilih daftar", [
+    ...Object.entries(allLists()).map(([name, ids]) => [`${name} (${ids.length})`, () => { view = name; render(); }]),
+    ["+ Tambahkan playlist", newList]
+  ]));
+  $("btnImport").addEventListener("click", () => {
+    const to = Object.hasOwn(lib.playlists, view) ? view : null;
+    sheet("Impor lagu", [
+      ["Pilih file lagu", () => { target = to; $("filePick").click(); }],
+      ["Pilih folder", () => { target = to; $("folderPick").click(); }]
+    ]);
+  });
+  $("btnManage").addEventListener("click", () => listMenu(view));
 }
 
 // ---------- Init ----------
 bindEvents();
 bindExtras();
 load(current, false);
-loadConfig().finally(() => {
+loadThemes().finally(() => {
   bindCalibration();
+  setTheme("day");
+  applyTheme();
   spriteState.lastTick = performance.now();
   requestAnimationFrame(tickSprites);
 });
