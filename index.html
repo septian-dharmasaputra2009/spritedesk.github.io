@@ -13,14 +13,14 @@
       <img
         id="baseImage"
         class="base-image"
-        src="SD/base.png"
+        src="SD/base-day.png"
         alt="SpriteDesk Character"
       />
 
       <div id="baseFallback" class="base-fallback" role="alert">
         <p>
           <strong>Aset belum dimuat</strong><br />
-          Pastikan <code>SD/base.png</code>, <code>SD/eyes-sheet.png</code>,
+          Pastikan <code>SD/base-day.png</code>, <code>SD/eyes-sheet-day.png</code>,
           dan <code>SD/sprites.json</code> berada satu level dengan file HTML ini.
         </p>
       </div>
@@ -33,7 +33,7 @@
         <img
           id="eyesSheetImg"
           class="eyes-sheet-img"
-          src="SD/eyes-sheet.png"
+          src="SD/eyes-sheet-day.png"
           alt=""
         />
       </div>
@@ -62,7 +62,7 @@
     <!-- Toggleable Inspector Drawer -->
     <aside class="inspector" id="inspector" aria-label="Inspector SpriteDesk">
       <h4>Pengaturan</h4>
-      <label class="cal">Tema<select id="themeSel"><option value="auto">Otomatis (jam)</option><option value="cerah">Cerah</option><option value="sore">Sore</option><option value="malam">Malam</option></select></label>
+      <label class="cal">Tema<select id="themeSel"><option value="auto">Otomatis (jam)</option><option value="day">Siang</option><option value="night">Malam</option></select></label>
       <div class="insp-row"><span>Next Window:</span><strong id="tWindow">30.0s</strong></div>
       <div class="insp-row"><span>Next Blink:</span><strong id="tBlink">40.0s</strong></div>
       <div class="insp-row"><span>Touch Active:</span><strong id="tTouch">idle</strong></div>
@@ -83,9 +83,10 @@
     <button type="button" class="list-tab" id="listTab" aria-label="Buka playlist" aria-expanded="false">♫</button>
     <aside class="drawer" id="drawer" aria-label="Playlist" inert>
       <div class="drawer-head"><h2>Playlist</h2><button type="button" class="ctrl-btn" id="drawerClose" aria-label="Tutup playlist">✕</button></div>
-      <button type="button" class="chip wide" id="btnNew">+ Tambahkan playlist</button>
-      <ul class="list cards" id="playlists"></ul>
-      <p class="note">Setelah aplikasi ditutup, pilih ulang lagunya agar bisa diputar.</p>
+      <button type="button" class="chip wide pick" id="btnPick"></button>
+      <div class="row"><button type="button" class="chip" id="btnImport">⤓ Impor lagu</button><button type="button" class="chip" id="btnManage">Kelola playlist</button></div>
+      <ul class="list songs" id="songs"></ul>
+      <p class="note">Setelah aplikasi ditutup, impor ulang lagunya agar bisa diputar.</p>
     </aside>
 
     <section class="player-dock" id="dock" aria-label="Pemutar Musik">
@@ -139,16 +140,9 @@
           </button>
         </div>
 
-        <button type="button" class="ctrl-btn" id="btnLoop" aria-label="Ulangi lagu">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="17 1 21 5 17 9"></polyline>
-            <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
-            <polyline points="7 23 3 19 7 15"></polyline>
-            <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
-          </svg>
-        </button>
+        <div class="modes"><button type="button" class="mode" id="btnShuffle"><span>⇄</span><small>Acak</small></button><button type="button" class="mode" id="btnLoop"><span>↻</span><small id="loopText">Mati</small></button></div>
       </div>
-      <div class="queue" id="queueWrap" inert><div class="drawer-head"><h2>Antrean</h2><button type="button" class="chip" id="btnShuffle">Acak</button><button type="button" class="chip" id="btnAdd">+ Tambah lagu</button></div><ul class="list" id="queue"></ul></div>
+      <div class="queue" id="queueWrap" inert><div class="drawer-head"><h2>Antrean</h2><button type="button" class="chip" id="btnAdd">+ Tambah lagu</button></div><ul class="list" id="queue"></ul></div>
     </section>
     <div class="sheet" id="sheet" hidden><form class="sheet-box" id="sheetBox"></form></div>
     <input type="file" id="filePick" accept="audio/*" multiple hidden>
