@@ -1,0 +1,101 @@
+{
+  "version": "1.4.0",
+  "name": "SpriteDesk",
+  "defaultTheme": "day",
+  "themes": {
+    "day": {
+      "assets": {
+        "base": "base-day.png",
+        "eyesSheet": "eyes-sheet-day.png"
+      },
+      "layout": {
+        "type": "horizontal_strip",
+        "frameCount": 5,
+        "frameWidth": 209
+      },
+      "calibration": {
+        "xPercent": 53.8,
+        "yPercent": 32.8,
+        "scale": 0.65,
+        "softRadialEdgeMask": {
+          "enabled": true,
+          "percent": 68
+        }
+      }
+    },
+    "night": {
+      "assets": {
+        "base": "base-night.png",
+        "eyesSheet": "eyes-sheet-night.png"
+      },
+      "layout": {
+        "type": "horizontal_strip",
+        "frameCount": 5,
+        "frameWidth": 201
+      },
+      "calibration": {
+        "xPercent": 53.4,
+        "yPercent": 32.0,
+        "scale": 0.65,
+        "softRadialEdgeMask": {
+          "enabled": true,
+          "percent": 85
+        }
+      }
+    }
+  },
+  "hitbox": {
+    "enabled": true,
+    "note": "Isolated touch area covering head, shoulders, and arms on the desk; keeps surrounding area pass-through for music player controls",
+    "pointerEvents": "auto",
+    "containerPointerEvents": "none",
+    "gesture": {
+      "trigger": "pointerup",
+      "maxMovePx": 10
+    },
+    "regions": [
+      {
+        "id": "head",
+        "xPercent": 39,
+        "yPercent": 18,
+        "widthPercent": 38,
+        "heightPercent": 28
+      },
+      {
+        "id": "shoulders",
+        "xPercent": 41,
+        "yPercent": 47,
+        "widthPercent": 42,
+        "heightPercent": 11
+      },
+      {
+        "id": "arm_left",
+        "xPercent": 29,
+        "yPercent": 48,
+        "widthPercent": 14,
+        "heightPercent": 16
+      },
+      {
+        "id": "arm_right",
+        "xPercent": 64,
+        "yPercent": 58,
+        "widthPercent": 24,
+        "heightPercent": 21
+      }
+    ]
+  },
+  "frames": {
+    "0": "default_sketchbook",
+    "1": "look_window",
+    "2": "blink_half",
+    "3": "blink_closed",
+    "4": "look_user"
+  },
+  "timingsMs": {
+    "windowInterval": 20000,
+    "windowDuration": 8000,
+    "blinkInterval": 8000,
+    "touchDuration": 6000,
+    "resetTimersAfterTouch": false
+  }
+}
