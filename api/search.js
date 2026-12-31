@@ -1,4 +1,5 @@
 const UPSTREAM_BASE = process.env.RICHMUSIC_UPSTREAM || "https://richmusic.vercel.app/api/search";
+const ALLOWED_FILTERS = new Set(["songs", "videos", "albums", "artists", "playlists"]);
 
 function setCorsHeaders(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -25,11 +26,17 @@ export default async function handler(req, res) {
     return;
   }
 
+  const rawFilter = typeof req.query?.filter === "string" ? req.query.filter.trim().toLowerCase() : "";
+  const params = new URLSearchParams({ q: rawQ });
+  if (rawFilter && ALLOWED_FILTERS.has(rawFilter)) {
+    params.set("filter", rawFilter);
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
 
   try {
-    const upstreamUrl = `${UPSTREAM_BASE}?q=${encodeURIComponent(rawQ)}`;
+    const upstreamUrl = `${UPSTREAM_BASE}?${params.toString()}`;
     const upstreamRes = await fetch(upstreamUrl, {
       signal: controller.signal,
       headers: { Accept: "application/json" }
