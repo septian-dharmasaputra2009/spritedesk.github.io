@@ -24,8 +24,7 @@
           dan <code>SD/sprites.json</code> berada satu level dengan file HTML ini.
         </p>
       </div>
-
-      </section>
+    </section>
 
     <div class="eyes-layer">
       <!-- Aspect-locked Eyes Overlay -->
@@ -79,16 +78,36 @@
       </div>
     </aside>
 
-    <!-- Bottom Music Player Placeholder Dock -->
+    <!-- Left Expandable Library & Search Drawer -->
     <button type="button" class="list-tab" id="listTab" aria-label="Buka playlist" aria-expanded="false">♫</button>
     <aside class="drawer" id="drawer" aria-label="Playlist" inert>
-      <div class="drawer-head"><h2>Playlist</h2><button type="button" class="ctrl-btn" id="drawerClose" aria-label="Tutup playlist">✕</button></div>
+      <div class="drawer-head">
+        <h2>Playlist</h2>
+        <button type="button" class="ctrl-btn" id="drawerClose" aria-label="Tutup playlist">✕</button>
+      </div>
+
+      <div class="drawer-tabs" role="tablist">
+        <button type="button" class="chip active" id="tabLibrary" role="tab" aria-selected="true">Library</button>
+        <button type="button" class="chip" id="tabSearch" role="tab" aria-selected="false">Cari</button>
+      </div>
+
+      <form class="row search-row" id="searchForm" hidden>
+        <input type="search" id="searchInput" placeholder="Cari lagu (mis. Onuma Paseri)..." autocomplete="off" />
+        <button type="submit" class="chip" id="btnSearch">Cari</button>
+      </form>
+      <p class="note" id="searchStatus" hidden></p>
+
       <button type="button" class="chip wide pick" id="btnPick"></button>
-      <div class="row"><button type="button" class="chip" id="btnImport">⤓ Impor lagu</button><button type="button" class="chip" id="btnManage">Kelola playlist</button></div>
+      <div class="row" id="libraryActions">
+        <button type="button" class="chip" id="btnImport">⤓ Impor lagu</button>
+        <button type="button" class="chip" id="btnManage">Kelola playlist</button>
+      </div>
+
       <ul class="list songs" id="songs"></ul>
-      <p class="note">Setelah aplikasi ditutup, impor ulang lagunya agar bisa diputar.</p>
+      <p class="note">File lokal perlu dipilih ulang setelah tutup; lagu online tersimpan lewat ID.</p>
     </aside>
 
+    <!-- Bottom Music Player Dock -->
     <section class="player-dock" id="dock" aria-label="Pemutar Musik">
       <button type="button" class="grab" id="grab" aria-label="Buka antrean" aria-expanded="false"><i></i></button>
       <div class="track-row">
@@ -140,10 +159,22 @@
           </button>
         </div>
 
-        <div class="modes"><button type="button" class="mode" id="btnShuffle"><span>⇄</span><small>Acak</small></button><button type="button" class="mode" id="btnLoop"><span>↻</span><small id="loopText">Mati</small></button></div>
+        <div class="modes">
+          <button type="button" class="mode" id="btnShuffle"><span>⇄</span><small>Acak</small></button>
+          <button type="button" class="mode" id="btnLoop"><span>↻</span><small id="loopText">Mati</small></button>
+        </div>
       </div>
-      <div class="queue" id="queueWrap" inert><div class="drawer-head"><h2>Antrean</h2><button type="button" class="chip" id="btnAdd">+ Tambah lagu</button></div><ul class="list" id="queue"></ul></div>
+
+      <div class="queue" id="queueWrap" inert>
+        <div class="drawer-head">
+          <h2>Antrean</h2>
+          <button type="button" class="chip" id="btnAdd">+ Tambah lagu</button>
+        </div>
+        <ul class="list" id="queue"></ul>
+      </div>
     </section>
+
+    <div class="yt-host" id="ytHostWrap" aria-hidden="true"><div id="ytPlayer"></div></div>
     <div class="sheet" id="sheet" hidden><form class="sheet-box" id="sheetBox"></form></div>
     <input type="file" id="filePick" accept="audio/*" multiple hidden>
     <input type="file" id="folderPick" webkitdirectory multiple hidden>
