@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SpriteDesk — Music Player &amp; Companion</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app-shell" id="appShell">
+    <!-- Character Visual Stage -->
+    <section class="stage" aria-label="Karakter SpriteDesk">
+      <img
+        id="baseImage"
+        class="base-image"
+        src="SD/base.png"
+        alt="SpriteDesk Character"
+      />
+
+      <div id="baseFallback" class="base-fallback" role="alert">
+        <p>
+          <strong>Aset belum dimuat</strong><br />
+          Pastikan <code>SD/base.png</code>, <code>SD/eyes-sheet.png</code>,
+          dan <code>SD/sprites.json</code> berada satu level dengan file HTML ini.
+        </p>
+      </div>
+
+      </section>
+
+    <div class="eyes-layer">
+      <!-- Aspect-locked Eyes Overlay -->
+      <div class="eyes-overlay-wrap" id="eyesWrap" aria-hidden="true">
+        <img
+          id="eyesSheetImg"
+          class="eyes-sheet-img"
+          src="SD/eyes-sheet.png"
+          alt=""
+        />
+      </div>
+    </div>
+
+    <!-- Isolated Touch Hitboxes (populated dynamically from sprites.json) -->
+    <div id="hitboxLayer" class="stage" aria-hidden="true"></div>
+
+    <!-- Top Minimal Bar -->
+    <header class="top-bar">
+      <button
+        type="button"
+        class="icon-btn-pill"
+        id="toggleInspectorBtn"
+        aria-label="Buka Inspector &amp; Debug"
+        aria-expanded="false"
+        aria-controls="inspector"
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Toggleable Inspector Drawer -->
+    <aside class="inspector" id="inspector" aria-label="Inspector SpriteDesk">
+      <h4>Pengaturan</h4>
+      <label class="cal">Tema<select id="themeSel"><option value="auto">Otomatis (jam)</option><option value="cerah">Cerah</option><option value="sore">Sore</option><option value="malam">Malam</option></select></label>
+      <div class="insp-row"><span>Next Window:</span><strong id="tWindow">30.0s</strong></div>
+      <div class="insp-row"><span>Next Blink:</span><strong id="tBlink">40.0s</strong></div>
+      <div class="insp-row"><span>Touch Active:</span><strong id="tTouch">idle</strong></div>
+
+      <label class="cal">Mata X<input type="range" id="cal_xPercent" min="35" max="70" step="0.1"><b></b></label>
+      <label class="cal">Mata Y<input type="range" id="cal_yPercent" min="20" max="45" step="0.1"><b></b></label>
+      <label class="cal">Ukuran<input type="range" id="cal_scale" min="0.3" max="1.2" step="0.005"><b></b></label>
+      <div class="insp-actions">
+        <button type="button" class="insp-btn" id="btnTestWindow">Test Jendela</button>
+        <button type="button" class="insp-btn" id="btnTestBlink">Test Kedip</button>
+        <button type="button" class="insp-btn" id="btnTestTouch">Test Sentuh</button>
+        <button type="button" class="insp-btn" id="btnToggleHitbox">Show Hitbox</button>
+        <button type="button" class="insp-btn full" id="btnResetTimers">Reset Semua Timer</button>
+      </div>
+    </aside>
+
+    <!-- Bottom Music Player Placeholder Dock -->
+    <button type="button" class="list-tab" id="listTab" aria-label="Buka playlist" aria-expanded="false">♫</button>
+    <aside class="drawer" id="drawer" aria-label="Playlist" inert>
+      <div class="drawer-head"><h2>Playlist</h2><button type="button" class="ctrl-btn" id="drawerClose" aria-label="Tutup playlist">✕</button></div>
+      <button type="button" class="chip wide" id="btnNew">+ Tambahkan playlist</button>
+      <ul class="list cards" id="playlists"></ul>
+      <p class="note">Setelah aplikasi ditutup, pilih ulang lagunya agar bisa diputar.</p>
+    </aside>
+
+    <section class="player-dock" id="dock" aria-label="Pemutar Musik">
+      <button type="button" class="grab" id="grab" aria-label="Buka antrean" aria-expanded="false"><i></i></button>
+      <div class="track-row">
+        <div class="track-info">
+          <div class="track-title" id="trackTitle">Warm Paper Afternoon</div>
+          <div class="track-artist" id="trackArtist">Lo-Fi Sketchbook Session</div>
+        </div>
+        <div class="eq" id="eqBars" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <div class="progress-wrap">
+        <span class="time-label" id="timeCurrent">0:00</span>
+        <input
+          type="range"
+          class="seek-bar"
+          id="seekBar"
+          min="0"
+          max="204"
+          value="0"
+          aria-label="Posisi lagu"
+        />
+        <span class="time-label end" id="timeTotal">3:24</span>
+      </div>
+
+      <div class="controls-row">
+        <button type="button" class="ctrl-btn" id="btnLove" aria-label="Suka lagu ini" aria-pressed="false">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21C5 16 3 12.500 3 9a4.500 4.500 0 0 1 9-1 4.500 4.500 0 0 1 9 1c0 3.500-2 7-9 12z"/></svg>
+        </button>
+
+        <div class="ctrl-group">
+          <button type="button" class="ctrl-btn" id="btnPrev" aria-label="Lagu sebelumnya">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"></path>
+            </svg>
+          </button>
+
+          <button type="button" class="play-btn" id="btnPlay" aria-label="Putar atau jeda">
+            <svg id="playIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 5v14l11-7z"></path>
+            </svg>
+          </button>
+
+          <button type="button" class="ctrl-btn" id="btnNext" aria-label="Lagu berikutnya">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"></path>
+            </svg>
+          </button>
+        </div>
+
+        <button type="button" class="ctrl-btn" id="btnLoop" aria-label="Ulangi lagu">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="17 1 21 5 17 9"></polyline>
+            <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+            <polyline points="7 23 3 19 7 15"></polyline>
+            <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="queue" id="queueWrap" inert><div class="drawer-head"><h2>Antrean</h2><button type="button" class="chip" id="btnShuffle">Acak</button><button type="button" class="chip" id="btnAdd">+ Tambah lagu</button></div><ul class="list" id="queue"></ul></div>
+    </section>
+    <div class="sheet" id="sheet" hidden><form class="sheet-box" id="sheetBox"></form></div>
+    <input type="file" id="filePick" accept="audio/*" multiple hidden>
+    <input type="file" id="folderPick" webkitdirectory multiple hidden>
+  </main>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
