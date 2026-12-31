@@ -1,7 +1,10 @@
 /* =========================================================
    SpriteDesk — Application Logic (Clean & Separated)
    Reads SD/sprites.json (v1.2.0) with aspect-locked <img> strip
+   Hybrid Player: Local Audio (<audio>) + YouTube IFrame API
    ========================================================= */
+
+
 
 const DEFAULT_CONFIG = {
   version: "1.2.0",
@@ -15,16 +18,27 @@ const DEFAULT_CONFIG = {
     frameCount: 5,
     frameWidth: 209
   },
-  calibration: {"xPercent": 53.8, "yPercent": 32.8, "scale": 0.65},
+  calibration: { xPercent: 53.8, yPercent: 32.8, scale: 0.65 },
   hitbox: {
     enabled: true,
     gesture: {
       trigger: "pointerup",
       maxMovePx: 10
     },
-    regions: [{"id": "head", "xPercent": 39, "yPercent": 18, "widthPercent": 38, "heightPercent": 28}, {"id": "shoulders", "xPercent": 41, "yPercent": 47, "widthPercent": 42, "heightPercent": 11}, {"id": "arm_left", "xPercent": 29, "yPercent": 48, "widthPercent": 14, "heightPercent": 16}, {"id": "arm_right", "xPercent": 64, "yPercent": 58, "widthPercent": 24, "heightPercent": 21}]
+    regions: [
+      { id: "head", xPercent: 39, yPercent: 18, widthPercent: 38, heightPercent: 28 },
+      { id: "shoulders", xPercent: 41, yPercent: 47, widthPercent: 42, heightPercent: 11 },
+      { id: "arm_left", xPercent: 29, yPercent: 48, widthPercent: 14, heightPercent: 16 },
+      { id: "arm_right", xPercent: 64, yPercent: 58, widthPercent: 24, heightPercent: 21 }
+    ]
   },
-  timingsMs: {"windowInterval": 20000, "windowDuration": 8000, "blinkInterval": 8000, "touchDuration": 6000, "resetTimersAfterTouch": false}
+  timingsMs: {
+    windowInterval: 20000,
+    windowDuration: 8000,
+    blinkInterval: 8000,
+    touchDuration: 6000,
+    resetTimersAfterTouch: false
+  }
 };
 
 const FRAME = Object.freeze({
@@ -88,8 +102,9 @@ function resolveAssetPath(fileName) {
 }
 
 function formatTime(totalSeconds) {
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = Math.floor(totalSeconds % 60);
+  const safe = Number.isFinite(totalSeconds) && totalSeconds > 0 ? totalSeconds : 0;
+  const mins = Math.floor(safe / 60);
+  const secs = Math.floor(safe % 60);
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
@@ -104,12 +119,36 @@ function updateEyesGeometry() {
   const c = spriteState.cfg.calibration;
   const size = `${spriteState.cfg.layout.frameWidth}px`;
   Object.assign(dom.eyesWrap.style, {
-    left: `${c.xPercent}%`, top: `${c.yPercent}%`, width: size, height: size,
+    left: `${c.xPercent}%`,
+    top: `${c.yPercent}%`,
+    width: size,
+    height: size,
     transform: `translate(-50%, -50%) scale(${c.scale})`
   });
 }
 
-const THEMES = {"day": {"assets": {"base": "base-day.png", "eyesSheet": "eyes-sheet-day.png"}, "layout": {"type": "horizontal_strip", "frameCount": 5, "frameWidth": 209}, "calibration": {"xPercent": 53.8, "yPercent": 32.8, "scale": 0.65, "softRadialEdgeMask": {"enabled": true, "percent": 68}}}, "night": {"assets": {"base": "base-night.png", "eyesSheet": "eyes-sheet-night.png"}, "layout": {"type": "horizontal_strip", "frameCount": 5, "frameWidth": 201}, "calibration": {"xPercent": 53.4, "yPercent": 32.0, "scale": 0.65, "softRadialEdgeMask": {"enabled": true, "percent": 85}}}};
+const THEMES = {
+  day: {
+    assets: { base: "base-day.png", eyesSheet: "eyes-sheet-day.png" },
+    layout: { type: "horizontal_strip", frameCount: 5, frameWidth: 209 },
+    calibration: {
+      xPercent: 53.8,
+      yPercent: 32.8,
+      scale: 0.65,
+      softRadialEdgeMask: { enabled: true, percent: 68 }
+    }
+  },
+  night: {
+    assets: { base: "base-night.png", eyesSheet: "eyes-sheet-night.png" },
+    layout: { type: "horizontal_strip", frameCount: 5, frameWidth: 201 },
+    calibration: {
+      xPercent: 53.4,
+      yPercent: 32.0,
+      scale: 0.65,
+      softRadialEdgeMask: { enabled: true, percent: 85 }
+    }
+  }
+};
 const CAL_KEY = "spritedesk.kalibrasi";
 const calKeys = ["xPercent", "yPercent", "scale"];
 let theme = "day";
@@ -150,7 +189,7 @@ function bindCalibration() {
 
 async function loadThemes() {
   let raw = {};
-  try { raw = await (await fetch("SD/sprites.json")).json(); } catch {} // file:// memakai nilai bawaan
+  try { raw = await (await fetch("SD/sprites.json")).json(); } catch {}
   Object.assign(THEMES, raw.themes);
   applyConfig({ hitbox: raw.hitbox || DEFAULT_CONFIG.hitbox, timingsMs: raw.timingsMs });
 }
@@ -339,48 +378,358 @@ function applyConfig(rawConfig) {
   resetSpriteTimers();
 }
 
-async function loadConfig() {
-  try {
-    const res = await fetch("SD/sprites.json", { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    applyConfig(json);
-  } catch {
-    applyConfig(DEFAULT_CONFIG);
+// ---------- Pemutar Hybrid (Lokal + YouTube IFrame) ----------
+const $ = (id) => document.getElementById(id);
+const STORE = "spritedesk.pustaka";
+const SEARCH_ENDPOINTS = [
+  "/api/search",
+  "https://richmusic.vercel.app/api/search"
+];
+const LOOP_MODES = ["Mati", "Semua", "1 lagu"];
+
+let lib = { playlists: {}, loved: [], queue: [], all: [], items: {} };
+try { Object.assign(lib, JSON.parse(localStorage.getItem(STORE))); } catch {}
+lib.playlists = lib.playlists || {};
+lib.loved = lib.loved || [];
+lib.queue = lib.queue || [];
+lib.all = lib.all || [];
+lib.items = lib.items || {};
+
+const files = new Map(); // nama file lokal -> objectURL sementara
+const audio = new Audio();
+
+let ytPlayer = null;
+let ytReady = false;
+let ytTimer = null;
+let playToken = 0;
+let activeEngine = "local"; // "local" | "yt"
+let drawerMode = "library"; // "library" | "search"
+let searchResults = [];
+let searchAbort = null;
+let loopMode = 0;
+try { loopMode = Number(localStorage.getItem("spritedesk.ulang")) % 3 || 0; } catch {}
+
+function normalizeId(raw) {
+  if (typeof raw !== "string" || !raw) return null;
+  if (raw.startsWith("yt:") || raw.startsWith("local:")) return raw;
+  const id = `local:${raw}`;
+  if (!lib.items[id]) {
+    const clean = raw.replace(/\.[^.]+$/, "");
+    const cut = clean.indexOf(" - ");
+    lib.items[id] = {
+      id,
+      kind: "local",
+      name: raw,
+      title: cut > 0 ? clean.slice(cut + 3) : clean,
+      artist: cut > 0 ? clean.slice(0, cut) : "Dari perangkat"
+    };
+  }
+  return id;
+}
+
+const unique = (list) => [...new Set(list)];
+
+function migrateLib() {
+  const mapList = (arr) => unique((arr || []).map(normalizeId).filter(Boolean));
+  lib.queue = mapList(lib.queue);
+  lib.loved = mapList(lib.loved);
+  lib.all = mapList([...(lib.all || []), ...lib.queue, ...lib.loved, ...Object.values(lib.playlists).flat()]);
+  for (const [k, v] of Object.entries(lib.playlists)) {
+    lib.playlists[k] = mapList(v);
+  }
+}
+migrateLib();
+
+let current = lib.queue[0] || null;
+let target = null; // playlist tujuan saat memilih file lokal
+let view = "Semua lagu";
+
+const getItem = (id) => {
+  if (!id) return null;
+  if (lib.items[id]) return lib.items[id];
+  if (id.startsWith("yt:")) {
+    return { id, kind: "yt", videoId: id.slice(3), title: id.slice(3), artist: "YouTube" };
+  }
+  const rawName = id.startsWith("local:") ? id.slice(6) : id;
+  return { id, kind: "local", name: rawName, title: rawName.replace(/\.[^.]+$/, ""), artist: "Artis tidak diketahui" };
+};
+
+const title = (id) => (id ? getItem(id)?.title || String(id) : "");
+const artistOf = (id) => (id ? getItem(id)?.artist || "Artis tidak diketahui" : "");
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(lib)); } catch {} };
+
+function isEnginePlaying() {
+  if (activeEngine === "yt") {
+    return Boolean(ytReady && ytPlayer?.getPlayerState && ytPlayer.getPlayerState() === 1);
+  }
+  return !audio.paused;
+}
+
+function syncPlayUi(playingOverride) {
+  const playing = typeof playingOverride === "boolean" ? playingOverride : isEnginePlaying();
+  dom.eqBars.classList.toggle("playing", playing);
+  dom.playIcon.innerHTML = playing
+    ? '<path d="M6 5h4v14H6zm8 0h4v14h-4z"></path>'
+    : '<path d="M8 5v14l11-7z"></path>';
+  renderLibrary();
+}
+
+function showMode() {
+  audio.loop = loopMode === 2;
+  $("loopText").textContent = LOOP_MODES[loopMode];
+  dom.btnLoop.classList.toggle("active", loopMode > 0);
+  dom.btnLoop.setAttribute("aria-label", `Ulangi: ${["mati", "semua lagu di antrean", "satu lagu"][loopMode]}`);
+}
+
+function stopYtPoll() {
+  if (ytTimer) {
+    clearInterval(ytTimer);
+    ytTimer = null;
   }
 }
 
-// ---------- Pemutar ----------
-const $ = (id) => document.getElementById(id);
-const STORE = "spritedesk.pustaka";
-let lib = { playlists: {}, loved: [], queue: [] };
-try { Object.assign(lib, JSON.parse(localStorage.getItem(STORE))); } catch {}
-const files = new Map(); // nama file -> URL sementara
-const audio = new Audio();
-let current = lib.queue[0] || null;
-let target = null; // playlist tujuan saat memilih lagu
+function startYtPoll() {
+  stopYtPoll();
+  ytTimer = setInterval(() => {
+    if (activeEngine !== "yt" || !ytPlayer?.getCurrentTime) return;
+    const cur = ytPlayer.getCurrentTime() || 0;
+    const dur = ytPlayer.getDuration() || 0;
+    dom.seekBar.max = dur || 0;
+    dom.seekBar.value = cur;
+    dom.timeCurrent.textContent = formatTime(cur);
+    dom.timeTotal.textContent = formatTime(dur);
+  }, 500);
+}
 
-const title = (id) => id.replace(/\.[^.]+$/, "");
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify(lib)); } catch {} };
+function ensureYt(videoId, play, token) {
+  if (!window.YT?.Player) {
+    if (!document.getElementById("ytIframeApi")) {
+      const s = document.createElement("script");
+      s.id = "ytIframeApi";
+      s.src = "https://www.youtube.com/iframe_api";
+      document.head.appendChild(s);
+    }
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prevReady === "function") prevReady();
+      ytReady = true;
+      if (token === playToken) ensureYt(videoId, play, token);
+    };
+    return;
+  }
+
+  if (!ytPlayer) {
+    ytPlayer = new YT.Player("ytPlayer", {
+      height: "1",
+      width: "1",
+      videoId,
+      playerVars: { playsinline: 1, rel: 0 },
+      events: {
+        onReady: () => {
+          ytReady = true;
+          if (token === playToken && play) ytPlayer.playVideo();
+        },
+        onStateChange: (e) => {
+          if (activeEngine !== "yt") return;
+          if (e.data === YT.PlayerState.PLAYING) {
+            startYtPoll();
+            syncPlayUi(true);
+            render("");
+          } else if (e.data === YT.PlayerState.PAUSED) {
+            stopYtPoll();
+            syncPlayUi(false);
+          } else if (e.data === YT.PlayerState.ENDED) {
+            stopYtPoll();
+            syncPlayUi(false);
+            if (loopMode === 2) {
+              ytPlayer.seekTo(0, true);
+              ytPlayer.playVideo();
+            } else if (loopMode === 1 || lib.queue.indexOf(current) < lib.queue.length - 1) {
+              step(1);
+            }
+          }
+        },
+        onError: () => {
+          stopYtPoll();
+          syncPlayUi(false);
+          if (activeEngine === "yt") render("Stream YouTube gagal diputar");
+        }
+      }
+    });
+    return;
+  }
+
+  if (ytReady && ytPlayer.loadVideoById) {
+    ytPlayer.loadVideoById(videoId);
+    if (!play) ytPlayer.pauseVideo();
+  }
+}
 
 function load(id, play) {
+  const token = ++playToken;
   current = id;
+  stopYtPoll();
   audio.pause();
-  if (files.has(id)) {
-    audio.src = files.get(id);
-    if (play) audio.play().catch(() => render("Lagu ini tidak bisa diputar"));
-  } else {
-    audio.removeAttribute("src");
+  if (ytReady && ytPlayer?.pauseVideo) {
+    try { ytPlayer.pauseVideo(); } catch {}
   }
+
+  const item = getItem(id);
   dom.seekBar.value = 0;
+  dom.seekBar.max = 0;
   dom.timeCurrent.textContent = dom.timeTotal.textContent = "0:00";
-  render(id && !files.has(id) ? "Pilih ulang file lagu ini" : "");
+
+  if (item?.kind === "yt" && item.videoId) {
+    activeEngine = "yt";
+    audio.removeAttribute("src");
+    ensureYt(item.videoId, play, token);
+    render(play ? "Memuat YouTube..." : "");
+  } else if (item && files.has(item.name)) {
+    activeEngine = "local";
+    audio.src = files.get(item.name);
+    if (play) audio.play().catch(() => render("Lagu ini tidak bisa diputar"));
+    render("");
+  } else {
+    activeEngine = "local";
+    audio.removeAttribute("src");
+    render(id ? "Pilih ulang file lagu ini" : "");
+  }
+  syncPlayUi(false);
 }
 
 function step(dir) {
   if (!lib.queue.length) return;
   const i = lib.queue.indexOf(current);
   load(lib.queue[(i + dir + lib.queue.length) % lib.queue.length], true);
+}
+
+function togglePlay() {
+  if (!current) return setDrawer(true);
+  const item = getItem(current);
+  if (item?.kind === "yt" && item.videoId) {
+    activeEngine = "yt";
+    if (!ytPlayer || !ytReady) {
+      ensureYt(item.videoId, true, ++playToken);
+      render("Memuat YouTube...");
+      return;
+    }
+    if (isEnginePlaying()) ytPlayer.pauseVideo();
+    else ytPlayer.playVideo();
+    return;
+  }
+
+  if (!item || !files.has(item.name)) return setDrawer(true);
+  activeEngine = "local";
+  if (!audio.src) audio.src = files.get(item.name);
+  if (audio.paused) audio.play().catch(() => render("Lagu ini tidak bisa diputar"));
+  else audio.pause();
+}
+
+function pauseActive() {
+  if (activeEngine === "yt") {
+    if (ytReady && ytPlayer?.pauseVideo) ytPlayer.pauseVideo();
+  } else {
+    audio.pause();
+  }
+}
+
+function playActive() {
+  if (activeEngine === "yt") {
+    if (ytReady && ytPlayer?.playVideo) ytPlayer.playVideo();
+  } else if (current) {
+    const item = getItem(current);
+    if (item && files.has(item.name)) {
+      if (!audio.src) audio.src = files.get(item.name);
+      audio.play().catch(() => render("Lagu ini tidak bisa diputar"));
+    }
+  }
+}
+
+function extractSearchItems(data) {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== "object") return [];
+  if (Array.isArray(data.sections)) {
+    return data.sections.flatMap((sec) => (Array.isArray(sec?.items) ? sec.items : []));
+  }
+  return data.songs || data.items || data.results || [];
+}
+
+function formatArtistNames(r) {
+  if (typeof r?.artist === "string" && r.artist.trim()) return r.artist.trim();
+  if (typeof r?.author === "string" && r.author.trim()) return r.author.trim();
+  if (Array.isArray(r?.artists) && r.artists.length) {
+    const names = r.artists.map((a) => a?.name).filter(Boolean);
+    if (names.length) return names.join(", ");
+  }
+  return "YouTube";
+}
+
+async function runSearch(q) {
+  const query = q.trim();
+  if (!query) return;
+  searchAbort?.abort();
+  searchAbort = new AbortController();
+  const status = $("searchStatus");
+  status.hidden = false;
+  status.textContent = "Mencari...";
+
+  let lastErr = null;
+  try {
+    for (const base of SEARCH_ENDPOINTS) {
+      try {
+        const res = await fetch(`${base}?q=${encodeURIComponent(query)}`, {
+          signal: searchAbort.signal
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const rawList = extractSearchItems(data);
+        const seen = new Set();
+
+        searchResults = rawList
+          .filter((r) => r && typeof r === "object" && typeof r.videoId === "string" && r.videoId.trim())
+          .map((r) => {
+            const videoId = r.videoId.trim();
+            if (seen.has(videoId)) return null;
+            seen.add(videoId);
+            const id = `yt:${videoId}`;
+            lib.items[id] = {
+              id,
+              kind: "yt",
+              videoId,
+              title: typeof r.title === "string" && r.title.trim() ? r.title.trim() : "Tanpa judul",
+              artist: formatArtistNames(r)
+            };
+            return id;
+          })
+          .filter(Boolean);
+
+        status.textContent = searchResults.length ? `${searchResults.length} hasil` : "Tidak ada hasil";
+        renderLibrary();
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") throw err;
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error("Semua endpoint pencarian gagal");
+  } catch (err) {
+    if (err?.name === "AbortError") return;
+    status.textContent = "Gagal memuat hasil (cek CORS / koneksi)";
+  }
+}
+
+function setDrawerMode(mode) {
+  drawerMode = mode;
+  const isSearch = mode === "search";
+  $("tabLibrary").classList.toggle("active", !isSearch);
+  $("tabLibrary").setAttribute("aria-selected", String(!isSearch));
+  $("tabSearch").classList.toggle("active", isSearch);
+  $("tabSearch").setAttribute("aria-selected", String(isSearch));
+  $("searchForm").hidden = !isSearch;
+  $("searchStatus").hidden = !isSearch || !$("searchStatus").textContent;
+  $("btnPick").hidden = isSearch;
+  $("libraryActions").hidden = isSearch;
+  renderLibrary();
 }
 
 function el(tag, cls, text, action) {
@@ -402,7 +751,6 @@ function dragRow(handle, li, done) {
         const box = r.getBoundingClientRect();
         return ev.clientY < box.top + box.height / 2;
       });
-      // Pindahkan baris lain, agar pegangan tidak kehilangan sentuhan
       const all = [...list.children];
       const from = all.indexOf(li);
       const to = before ? rows.indexOf(before) : rows.length;
@@ -420,14 +768,10 @@ function dragRow(handle, li, done) {
   });
 }
 
-let view = "Semua lagu";
-const unique = (list) => [...new Set(list)];
-lib.all = unique([...(lib.all || []), ...lib.queue, ...lib.loved, ...Object.values(lib.playlists).flat()]);
 const commit = () => { save(); render(); };
 
 function closeSheet() { $("sheet").hidden = true; syncBack(); }
 
-// Menu pilihan; bila ada onName, tampil sebagai form nama
 function sheet(heading, items, onName, value = "") {
   const box = $("sheetBox");
   box.replaceChildren(el("h3", "", heading));
@@ -463,7 +807,8 @@ function sheet(heading, items, onName, value = "") {
 function playNext(id) {
   if (id === current) return;
   lib.queue = lib.queue.filter((x) => x !== id);
-  lib.queue.splice(lib.queue.indexOf(current) + 1, 0, id);
+  const idx = lib.queue.indexOf(current);
+  lib.queue.splice(idx >= 0 ? idx + 1 : lib.queue.length, 0, id);
   if (!current) load(id, false);
   commit();
 }
@@ -474,19 +819,25 @@ function addToQueue(id) {
   commit();
 }
 
-function songMenu(id, name) {
+function songMenu(id, name, isSearchRow = false) {
   const items = [
     ["Putar selanjutnya", () => playNext(id)],
     ["Tambah ke antrean", () => addToQueue(id)],
     ["Tambah ke playlist", () => sheet("Pilih playlist", Object.keys(lib.playlists).map((p) =>
-      [p, () => { lib.playlists[p] = unique([...lib.playlists[p], id]); commit(); }]))]
+      [p, () => {
+        lib.all = unique([...lib.all, id]);
+        lib.playlists[p] = unique([...lib.playlists[p], id]);
+        commit();
+      }]))]
   ];
-  if (name !== "Semua lagu") items.push(["Hapus dari playlist", () => {
-    const without = (list) => list.filter((x) => x !== id);
-    if (name === "Disukai") lib.loved = without(lib.loved);
-    else lib.playlists[name] = without(lib.playlists[name]);
-    commit();
-  }]);
+  if (!isSearchRow && name !== "Semua lagu") {
+    items.push(["Hapus dari playlist", () => {
+      const without = (list) => list.filter((x) => x !== id);
+      if (name === "Disukai") lib.loved = without(lib.loved);
+      else lib.playlists[name] = without(lib.playlists[name]);
+      commit();
+    }]);
+  }
   sheet(title(id), items);
 }
 
@@ -497,7 +848,11 @@ function listMenu(name) {
       view = next;
       commit();
     }, name)],
-        ["Hapus playlist", () => sheet(`Hapus "${name}"?`, [["Ya, hapus", () => { delete lib.playlists[name]; view = "Semua lagu"; commit(); }]])]
+    ["Hapus playlist", () => sheet(`Hapus "${name}"?`, [["Ya, hapus", () => {
+      delete lib.playlists[name];
+      view = "Semua lagu";
+      commit();
+    }]])]
   ]);
 }
 
@@ -510,6 +865,7 @@ function newList() {
 function toggleLove(id) {
   if (!id) return;
   lib.loved = lib.loved.includes(id) ? lib.loved.filter((x) => x !== id) : [...lib.loved, id];
+  if (!lib.all.includes(id)) lib.all = unique([...lib.all, id]);
   commit();
 }
 
@@ -520,52 +876,87 @@ function setOrder(ids) {
   commit();
 }
 
-function songCard(id, ids) {
+function songCard(id, ids, isSearchRow = false) {
+  const item = getItem(id);
   const li = el("li", id === current ? "on" : "", "");
   li.dataset.id = id;
-  const handle = el("button", "act drag", "⠿");
-  dragRow(handle, li, setOrder);
-  const play = () => { lib.queue = [...ids]; save(); load(id, true); };
-  const cut = title(id).indexOf(" - ");
-  const name = el("button", "name", cut > 0 ? title(id).slice(cut + 3) : title(id), play);
-  name.append(el("small", "", cut > 0 ? title(id).slice(0, cut) : "Artis tidak diketahui"));
-  const playing = id === current && !audio.paused;
-  li.append(handle, el("button", "act", playing ? "ılı" : "▶", play), name,
+
+  if (!isSearchRow) {
+    const handle = el("button", "act drag", "⠿");
+    dragRow(handle, li, setOrder);
+    li.append(handle);
+  }
+
+  const play = () => {
+    if (isSearchRow) {
+      lib.all = unique([...lib.all, id]);
+      lib.queue = unique([id, ...lib.queue]);
+    } else {
+      lib.queue = [...ids];
+    }
+    save();
+    load(id, true);
+  };
+
+  const name = el("button", "name", item.title, play);
+  name.append(el("small", "", item.artist));
+
+  const playing = id === current && isEnginePlaying();
+  const tag = el("span", "src-tag", item.kind === "yt" ? "YT" : "Lokal");
+
+  li.append(
+    el("button", "act", playing ? "ılı" : "▶", play),
+    name,
+    tag,
     el("button", "act", lib.loved.includes(id) ? "♥" : "♡", () => toggleLove(id)),
-    el("button", "act", "⋮", () => songMenu(id, view)));
+    el("button", "act", "⋮", () => songMenu(id, view, isSearchRow))
+  );
   return li;
 }
 
 function renderLibrary() {
+  if (drawerMode === "search") {
+    $("btnManage").hidden = true;
+    $("songs").replaceChildren(...searchResults.map((id) => songCard(id, searchResults, true)));
+    return;
+  }
   const lists = allLists();
   if (!Object.hasOwn(lists, view)) view = "Semua lagu";
   const ids = lists[view];
   $("btnPick").textContent = `${view} (${ids.length}) ▾`;
   $("btnManage").hidden = !Object.hasOwn(lib.playlists, view);
-  $("songs").replaceChildren(...ids.map((id) => songCard(id, ids)));
+  $("songs").replaceChildren(...ids.map((id) => songCard(id, ids, false)));
 }
 
 function render(message) {
   dom.trackTitle.textContent = current ? title(current) : "Belum ada lagu";
-  dom.trackArtist.textContent = message || (current ? "Dari perangkat" : "Tambahkan lewat tab di kiri");
+  const item = getItem(current);
+  dom.trackArtist.textContent = message || (item ? item.artist : "Tambahkan lewat tab di kiri");
   const loved = lib.loved.includes(current);
   dom.btnLove.classList.toggle("active", loved);
   dom.btnLove.setAttribute("aria-pressed", String(loved));
-  if ("mediaSession" in navigator && current) navigator.mediaSession.metadata = new MediaMetadata({ title: title(current) });
+  if ("mediaSession" in navigator && current) {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: title(current),
+      artist: artistOf(current)
+    });
+  }
 
   $("queue").replaceChildren(...lib.queue.map((id) => {
     const li = el("li", "", "");
     li.dataset.id = id;
     const handle = el("button", "act drag", "≡");
     dragRow(handle, li, (ids) => { lib.queue = ids; });
-    li.append(handle,
+    li.append(
+      handle,
       el("button", id === current ? "name on" : "name", title(id), () => load(id, true)),
       el("button", "act", "✕", () => {
         lib.queue = lib.queue.filter((x) => x !== id);
         save();
         if (id === current) load(lib.queue[0] || null, false);
         else render();
-      }));
+      })
+    );
     return li;
   }));
 
@@ -611,28 +1002,51 @@ function bindExtras() {
     commit();
   });
   if ("mediaSession" in navigator) {
-    const actions = { play: () => audio.play(), pause: () => audio.pause(), previoustrack: () => step(-1), nexttrack: () => step(1) };
-    for (const [name, fn] of Object.entries(actions)) navigator.mediaSession.setActionHandler(name, fn);
+    const actions = {
+      play: () => playActive(),
+      pause: () => pauseActive(),
+      previoustrack: () => step(-1),
+      nexttrack: () => step(1)
+    };
+    for (const [name, fn] of Object.entries(actions)) {
+      navigator.mediaSession.setActionHandler(name, fn);
+    }
   }
 }
 
 function addFiles(input) {
-  const picked = [...input.files].filter((f) => f.type.startsWith("audio/") || /\.(mp3|m4a|aac|ogg|wav|flac|opus)$/i.test(f.name));
+  const picked = [...input.files].filter((f) =>
+    f.type.startsWith("audio/") || /\.(mp3|m4a|aac|ogg|wav|flac|opus)$/i.test(f.name)
+  );
   input.value = "";
   if (!picked.length) return;
+  const ids = [];
   for (const f of picked) {
     if (files.has(f.name)) URL.revokeObjectURL(files.get(f.name));
     files.set(f.name, URL.createObjectURL(f));
+    const id = `local:${f.name}`;
+    const clean = f.name.replace(/\.[^.]+$/, "");
+    const cut = clean.indexOf(" - ");
+    lib.items[id] = {
+      id,
+      kind: "local",
+      name: f.name,
+      title: cut > 0 ? clean.slice(cut + 3) : clean,
+      artist: cut > 0 ? clean.slice(0, cut) : "Dari perangkat"
+    };
+    ids.push(id);
   }
-  const ids = picked.map((f) => f.name);
   lib.all = unique([...lib.all, ...ids]);
-  const merge = (list) => [...new Set([...list, ...ids])];
+  const merge = (list) => unique([...list, ...ids]);
   if (target) lib.playlists[target] = merge(lib.playlists[target] || []);
   else lib.queue = merge(lib.queue);
   save();
-  // Jangan ganggu lagu yang sedang diputar
-  if (!audio.paused) render();
-  else load(current && files.has(current) ? current : ids[0], false);
+  if (isEnginePlaying()) render();
+  else {
+    const curItem = getItem(current);
+    const keepCur = curItem && (curItem.kind === "yt" || files.has(curItem.name));
+    load(keepCur ? current : ids[0], false);
+  }
 }
 
 function setQueue(open) {
@@ -678,51 +1092,44 @@ function bindEvents() {
     dom.btnToggleHitbox.textContent = active ? "Hide Hitbox" : "Show Hitbox";
   });
 
-  dom.btnPlay.addEventListener("click", () => {
-    if (!files.has(current)) return setDrawer(true);
-    if (!audio.src) audio.src = files.get(current);
-    if (audio.paused) audio.play().catch(() => render("Lagu ini tidak bisa diputar"));
-    else audio.pause();
-  });
+  dom.btnPlay.addEventListener("click", togglePlay);
   dom.btnPrev.addEventListener("click", () => step(-1));
   dom.btnNext.addEventListener("click", () => step(1));
-  const modes = ["Mati", "Semua", "1 lagu"];
-  let mode = 0;
-  try { mode = Number(localStorage.getItem("spritedesk.ulang")) % 3 || 0; } catch {}
-  const showMode = () => {
-    audio.loop = mode === 2;
-    $("loopText").textContent = modes[mode];
-    dom.btnLoop.classList.toggle("active", mode > 0);
-    dom.btnLoop.setAttribute("aria-label", `Ulangi: ${["mati", "semua lagu di antrean", "satu lagu"][mode]}`);
-  };
+
+  showMode();
   dom.btnLoop.addEventListener("click", () => {
-    mode = (mode + 1) % 3;
-    try { localStorage.setItem("spritedesk.ulang", mode); } catch {}
+    loopMode = (loopMode + 1) % 3;
+    try { localStorage.setItem("spritedesk.ulang", loopMode); } catch {}
     showMode();
   });
-  showMode();
+
   audio.addEventListener("ended", () => {
-    if (mode === 1 || lib.queue.indexOf(current) < lib.queue.length - 1) step(1);
+    if (activeEngine !== "local") return;
+    if (loopMode === 1 || lib.queue.indexOf(current) < lib.queue.length - 1) step(1);
   });
   dom.btnLove.addEventListener("click", () => toggleLove(current));
 
-  const icon = () => {
-    dom.eqBars.classList.toggle("playing", !audio.paused);
-    renderLibrary();
-    dom.playIcon.innerHTML = audio.paused ? '<path d="M8 5v14l11-7z"></path>' : '<path d="M6 5h4v14H6zm8 0h4v14h-4z"></path>';
-  };
-  audio.addEventListener("play", icon);
-  audio.addEventListener("pause", icon);
-  audio.addEventListener("emptied", icon);
+  audio.addEventListener("play", () => { if (activeEngine === "local") syncPlayUi(true); });
+  audio.addEventListener("pause", () => { if (activeEngine === "local") syncPlayUi(false); });
+  audio.addEventListener("emptied", () => { if (activeEngine === "local") syncPlayUi(false); });
   audio.addEventListener("loadedmetadata", () => {
+    if (activeEngine !== "local") return;
     dom.seekBar.max = audio.duration;
     dom.timeTotal.textContent = formatTime(audio.duration);
   });
   audio.addEventListener("timeupdate", () => {
+    if (activeEngine !== "local") return;
     dom.seekBar.value = audio.currentTime;
     dom.timeCurrent.textContent = formatTime(audio.currentTime);
   });
-  dom.seekBar.addEventListener("input", () => { if (audio.src) audio.currentTime = Number(dom.seekBar.value); });
+  dom.seekBar.addEventListener("input", () => {
+    const val = Number(dom.seekBar.value);
+    if (activeEngine === "yt") {
+      if (ytReady && ytPlayer?.seekTo) ytPlayer.seekTo(val, true);
+    } else if (audio.src) {
+      audio.currentTime = val;
+    }
+  });
 
   onSwipe($("dock"), (dx, dy) => {
     if (Math.abs(dy) < 30 || Math.abs(dy) < Math.abs(dx)) return;
@@ -734,6 +1141,14 @@ function bindEvents() {
   onSwipe($("listTab"), (dx) => { if (dx > 20) setDrawer(true); });
   onSwipe($("drawer"), (dx) => { if (dx < -40) setDrawer(false); });
   $("drawerClose").addEventListener("click", () => setDrawer(false));
+
+  $("tabLibrary").addEventListener("click", () => setDrawerMode("library"));
+  $("tabSearch").addEventListener("click", () => setDrawerMode("search"));
+  $("searchForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    runSearch($("searchInput").value);
+  });
+
   $("btnAdd").addEventListener("click", () => { target = null; $("filePick").click(); });
   $("filePick").addEventListener("change", (e) => addFiles(e.target));
   $("folderPick").addEventListener("change", (e) => addFiles(e.target));
@@ -754,6 +1169,7 @@ function bindEvents() {
 // ---------- Init ----------
 bindEvents();
 bindExtras();
+setDrawerMode("library");
 load(current, false);
 loadThemes().finally(() => {
   bindCalibration();
