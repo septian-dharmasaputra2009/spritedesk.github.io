@@ -442,7 +442,7 @@ migrateLib();
 
 let current = lib.queue[0] || null;
 let target = null; // playlist tujuan saat memilih file lokal
-let view = "Semua lagu";
+let view = null; // null = tampilan folder
 
 const getItem = (id) => {
   if (!id) return null;
@@ -476,7 +476,7 @@ function syncPlayUi(playingOverride) {
 
 function showMode() {
   audio.loop = loopMode === 2;
-  $("loopText").textContent = LOOP_MODES[loopMode];
+  $("loopText").textContent = loopMode === 2 ? "1" : "";
   dom.btnLoop.classList.toggle("active", loopMode > 0);
   dom.btnLoop.setAttribute("aria-label", `Ulangi: ${["mati", "semua lagu di antrean", "satu lagu"][loopMode]}`);
 }
@@ -718,19 +718,6 @@ async function runSearch(q) {
   }
 }
 
-function setDrawerMode(mode) {
-  drawerMode = mode;
-  const isSearch = mode === "search";
-  $("tabLibrary").classList.toggle("active", !isSearch);
-  $("tabLibrary").setAttribute("aria-selected", String(!isSearch));
-  $("tabSearch").classList.toggle("active", isSearch);
-  $("tabSearch").setAttribute("aria-selected", String(isSearch));
-  $("searchForm").hidden = !isSearch;
-  $("searchStatus").hidden = !isSearch || !$("searchStatus").textContent;
-  $("btnPick").hidden = isSearch;
-  $("libraryActions").hidden = isSearch;
-  renderLibrary();
-}
 
 function el(tag, cls, text, action) {
   const node = document.createElement(tag);
@@ -786,7 +773,7 @@ function sheet(heading, items, onName, value = "") {
     box.onsubmit = (e) => {
       e.preventDefault();
       const name = input.value.trim();
-      if (!name || name === "Disukai" || name === "Semua lagu") return;
+      if (!name || name === "Disukai" || ["Semua lagu", "Liked Songs", "Offline Music"].includes(name)) return;
       if (name !== value && Object.hasOwn(lib.playlists, name)) return;
       closeSheet();
       onName(name);
@@ -814,30 +801,29 @@ function playNext(id) {
 }
 
 function addToQueue(id) {
-  lib.queue = unique([...lib.queue, id]);
+  lib.queue = id === current ? unique([...lib.queue, id]) : [...lib.queue.filter((x) => x !== id), id];
   if (!current) load(id, false);
   commit();
 }
 
 function songMenu(id, name, isSearchRow = false) {
   const items = [
-    ["Putar selanjutnya", () => playNext(id)],
-    ["Tambah ke antrean", () => addToQueue(id)],
-    ["Tambah ke playlist", () => sheet("Pilih playlist", Object.keys(lib.playlists).map((p) =>
+    ["Putar Berikutnya", () => playNext(id)],
+    ["Tambah ke Antrean", () => addToQueue(id)],
+    ["Tambahkan ke Playlist", () => sheet("Pilih playlist", Object.keys(lib.playlists).map((p) =>
       [p, () => {
         lib.all = unique([...lib.all, id]);
         lib.playlists[p] = unique([...lib.playlists[p], id]);
         commit();
       }]))]
   ];
-  if (!isSearchRow && name !== "Semua lagu") {
-    items.push(["Hapus dari playlist", () => {
-      const without = (list) => list.filter((x) => x !== id);
-      if (name === "Disukai") lib.loved = without(lib.loved);
-      else lib.playlists[name] = without(lib.playlists[name]);
-      commit();
-    }]);
-  }
+  if (!isSearchRow) items.push(["Hapus", () => {
+    const without = (list) => list.filter((x) => x !== id);
+    if (name === "Semua lagu") return removeOffline(id);
+    if (name === "Disukai") lib.loved = without(lib.loved);
+    else lib.playlists[name] = without(lib.playlists[name]);
+    commit();
+  }]);
   sheet(title(id), items);
 }
 
@@ -850,13 +836,35 @@ function listMenu(name) {
     }, name)],
     ["Hapus playlist", () => sheet(`Hapus "${name}"?`, [["Ya, hapus", () => {
       delete lib.playlists[name];
-      view = "Semua lagu";
+      view = null;
       commit();
     }]])]
   ]);
 }
 
-const allLists = () => ({ "Semua lagu": lib.all, "Disukai": lib.loved, ...lib.playlists });
+const LABELS = { "Disukai": "Liked Songs", "Semua lagu": "Offline Music" };
+const allLists = () => ({
+  "Disukai": lib.loved,
+  "Semua lagu": lib.all.filter((id) => getItem(id).kind === "local"),
+  ...lib.playlists
+});
+
+function removeOffline(id) {
+  sheet("Hapus dari Library? File di HP tetap ada.", [["Ya, hapus", () => {
+    const without = (list) => list.filter((x) => x !== id);
+    const name = getItem(id).name;
+    const wasCurrent = id === current;
+    lib.all = without(lib.all);
+    lib.loved = without(lib.loved);
+    lib.queue = without(lib.queue);
+    for (const key of Object.keys(lib.playlists)) lib.playlists[key] = without(lib.playlists[key]);
+    if (wasCurrent) load(lib.queue[0] || null, false);
+    if (files.has(name)) URL.revokeObjectURL(files.get(name));
+    files.delete(name);
+    delete lib.items[id];
+    commit();
+  }]]);
+}
 
 function newList() {
   sheet("Playlist baru", [], (name) => { lib.playlists[name] = []; view = name; commit(); });
@@ -870,62 +878,94 @@ function toggleLove(id) {
 }
 
 function setOrder(ids) {
-  if (view === "Semua lagu") lib.all = ids;
+  if (view === "Semua lagu") lib.all = [...ids, ...lib.all.filter((x) => !ids.includes(x))];
   else if (view === "Disukai") lib.loved = ids;
   else lib.playlists[view] = ids;
   commit();
+}
+
+function thumb(id) {
+  const item = id && getItem(id);
+  if (item?.kind === "yt") {
+    const img = el("img", "thumb", "");
+    img.src = `https://i.ytimg.com/vi/${encodeURIComponent(item.videoId)}/mqdefault.jpg`;
+    img.alt = "";
+    img.loading = "lazy";
+    return img;
+  }
+  return el("span", "thumb", id ? "♪" : "");
 }
 
 function songCard(id, ids, isSearchRow = false) {
   const item = getItem(id);
   const li = el("li", id === current ? "on" : "", "");
   li.dataset.id = id;
-
   if (!isSearchRow) {
     const handle = el("button", "act drag", "⠿");
     dragRow(handle, li, setOrder);
     li.append(handle);
   }
-
+  // Daftar tempat lagu diketuk menjadi antrean
   const play = () => {
-    if (isSearchRow) {
-      lib.all = unique([...lib.all, id]);
-      lib.queue = unique([id, ...lib.queue]);
-    } else {
-      lib.queue = [...ids];
-    }
+    if (isSearchRow) lib.all = unique([...lib.all, id]);
+    lib.queue = [...ids];
+    if (lib.shuffle) shuffleQueue(id);
     save();
     load(id, true);
   };
-
   const name = el("button", "name", item.title, play);
   name.append(el("small", "", item.artist));
-
-  const playing = id === current && isEnginePlaying();
-  const tag = el("span", "src-tag", item.kind === "yt" ? "YT" : "Lokal");
-
-  li.append(
-    el("button", "act", playing ? "ılı" : "▶", play),
-    name,
-    tag,
-    el("button", "act", lib.loved.includes(id) ? "♥" : "♡", () => toggleLove(id)),
-    el("button", "act", "⋮", () => songMenu(id, view, isSearchRow))
-  );
+  const art = thumb(id);
+  art.addEventListener("click", play);
+  li.append(art, name);
+  if (id === current) {
+    const eq = el("span", isEnginePlaying() ? "eq-now" : "eq-now paused", "");
+    eq.append(el("i", "", ""), el("i", "", ""), el("i", "", ""));
+    li.append(eq);
+  }
+  li.append(el("button", "act", "⋮", () => songMenu(id, view, isSearchRow)));
   return li;
 }
 
+function renderResults() {
+  const query = $("searchInput").value.trim().toLowerCase();
+  $("resultsBox").hidden = !query;
+  if (!query) return $("results").replaceChildren();
+  const local = lib.all.filter((id) => getItem(id).kind === "local" && `${title(id)} ${artistOf(id)}`.toLowerCase().includes(query));
+  const found = unique([...local, ...searchResults]);
+  $("results").replaceChildren(...found.map((id) => songCard(id, found, true)));
+}
+
+function openFolder(name) {
+  view = name;
+  renderLibrary();
+}
+
+function folderTile(name, ids) {
+  const tile = el("button", "folder", "", () => openFolder(name));
+  const cover = el("span", "cover", "");
+  cover.append(...[0, 1, 2, 3].map((i) => thumb(ids[i])));
+  tile.append(cover, el("span", "", LABELS[name] || name), el("small", "", `${ids.length} lagu`));
+  return tile;
+}
+
 function renderLibrary() {
-  if (drawerMode === "search") {
-    $("btnManage").hidden = true;
-    $("songs").replaceChildren(...searchResults.map((id) => songCard(id, searchResults, true)));
-    return;
-  }
+  renderResults();
   const lists = allLists();
-  if (!Object.hasOwn(lists, view)) view = "Semua lagu";
+  if (view && !Object.hasOwn(lists, view)) view = null;
+  $("folders").hidden = Boolean(view);
+  $("folderHead").replaceChildren();
+  if (!view) {
+    const add = el("button", "folder", "", newList);
+    add.append(el("span", "cover plus", "+"), el("span", "", "Create Playlist"));
+    $("folders").replaceChildren(...Object.entries(lists).map(([n, ids]) => folderTile(n, ids)), add);
+    return $("songs").replaceChildren();
+  }
   const ids = lists[view];
-  $("btnPick").textContent = `${view} (${ids.length}) ▾`;
-  $("btnManage").hidden = !Object.hasOwn(lib.playlists, view);
-  $("songs").replaceChildren(...ids.map((id) => songCard(id, ids, false)));
+  $("folderHead").append(el("button", "chip", "‹", () => openFolder(null)), el("span", "", LABELS[view] || view));
+  if (view === "Semua lagu") $("folderHead").append(el("button", "chip", "Pilih folder", () => { target = null; $("folderPick").click(); }));
+  if (Object.hasOwn(lib.playlists, view)) $("folderHead").append(el("button", "chip", "⋮", () => listMenu(view)));
+  $("songs").replaceChildren(...ids.map((id) => songCard(id, ids)));
 }
 
 function render(message) {
@@ -947,6 +987,7 @@ function render(message) {
     li.dataset.id = id;
     const handle = el("button", "act drag", "≡");
     dragRow(handle, li, (ids) => { lib.queue = ids; });
+    handle.hidden = Boolean(lib.locked);
     li.append(
       handle,
       el("button", id === current ? "name on" : "name", title(id), () => load(id, true)),
@@ -993,14 +1034,22 @@ function bindExtras() {
   document.addEventListener("visibilitychange", applyTheme);
   $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) closeSheet(); });
   $("btnShuffle").addEventListener("click", () => {
-    const rest = lib.queue.filter((x) => x !== current);
-    for (let i = rest.length - 1; i > 0; i--) {
-      const k = Math.floor(Math.random() * (i + 1));
-      [rest[i], rest[k]] = [rest[k], rest[i]];
+    lib.shuffle = !lib.shuffle;
+    if (lib.shuffle) shuffleQueue(current);
+    else {
+      const saved = lib.unshuffled || [];
+      lib.queue = [...saved.filter((x) => lib.queue.includes(x)), ...lib.queue.filter((x) => !saved.includes(x))];
     }
-    lib.queue = lib.queue.includes(current) ? [current, ...rest] : rest;
     commit();
+    showPanelState();
   });
+  $("btnLock").addEventListener("click", () => {
+    lib.locked = !lib.locked;
+    commit();
+    showPanelState();
+  });
+  $("btnInfo").addEventListener("click", showInfo);
+  showPanelState();
   if ("mediaSession" in navigator) {
     const actions = {
       play: () => playActive(),
@@ -1031,6 +1080,7 @@ function addFiles(input) {
       id,
       kind: "local",
       name: f.name,
+      size: f.size,
       title: cut > 0 ? clean.slice(cut + 3) : clean,
       artist: cut > 0 ? clean.slice(0, cut) : "Dari perangkat"
     };
@@ -1039,7 +1089,7 @@ function addFiles(input) {
   lib.all = unique([...lib.all, ...ids]);
   const merge = (list) => unique([...list, ...ids]);
   if (target) lib.playlists[target] = merge(lib.playlists[target] || []);
-  else lib.queue = merge(lib.queue);
+  else if (!lib.queue.length) lib.queue = ids;
   save();
   if (isEnginePlaying()) render();
   else {
@@ -1049,11 +1099,49 @@ function addFiles(input) {
   }
 }
 
+function shuffleQueue(first) {
+  lib.unshuffled = [...lib.queue];
+  const rest = lib.queue.filter((x) => x !== first);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const k = Math.floor(Math.random() * (i + 1));
+    [rest[i], rest[k]] = [rest[k], rest[i]];
+  }
+  lib.queue = lib.queue.includes(first) ? [first, ...rest] : rest;
+}
+
+function showPanelState() {
+  $("btnShuffle").classList.toggle("active", Boolean(lib.shuffle));
+  $("btnShuffle").setAttribute("aria-pressed", String(Boolean(lib.shuffle)));
+  $("btnLock").classList.toggle("locked", Boolean(lib.locked));
+  $("btnLock").innerHTML = lib.locked
+    ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+    : '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>';
+  $("btnLock").setAttribute("aria-label", lib.locked ? "Buka kunci antrean" : "Kunci antrean");
+  $("btnLock").setAttribute("aria-pressed", String(Boolean(lib.locked)));
+}
+
+function showInfo() {
+  const item = getItem(current);
+  const lines = !item ? ["Belum ada lagu yang dipilih."] : [title(current), artistOf(current)];
+  if (item?.kind === "yt") lines.push("Sumber: YouTube");
+  else if (item) {
+    lines.push("Sumber: file di perangkat", `Format: ${item.name.split(".").pop().toUpperCase()}`,
+      item.size ? `Ukuran: ${(item.size / 1048576).toFixed(1)} MB` : "Ukuran: impor ulang file untuk melihat");
+  }
+  sheet("Info lagu", []);
+  $("sheetBox").lastChild.before(...lines.map((text) => el("p", "", text)));
+  $("sheetBox").lastChild.textContent = "Tutup";
+}
+
 function setQueue(open) {
   $("dock").classList.toggle("open", open);
   $("queueWrap").inert = !open;
   $("grab").setAttribute("aria-expanded", String(open));
-  if (open) pushBack(); else syncBack();
+  if (open) {
+    const row = $("queue").querySelector(".on")?.parentNode;
+    if (row) $("queue").scrollTop = row.offsetTop;
+    pushBack();
+  } else syncBack();
 }
 
 function setDrawer(open) {
@@ -1131,45 +1219,43 @@ function bindEvents() {
     }
   });
 
-  onSwipe($("dock"), (dx, dy) => {
-    if (Math.abs(dy) < 30 || Math.abs(dy) < Math.abs(dx)) return;
-    if (dy < 0) setQueue(true);
-    else if ($("queueWrap").scrollTop === 0) setQueue(false);
-  });
+  for (const zone of document.querySelectorAll("#grab, .track-row, .controls-row, .queue .drawer-head")) {
+    onSwipe(zone, (dx, dy) => {
+      if (Math.abs(dy) < 30 || Math.abs(dy) < Math.abs(dx)) return;
+      setQueue(dy < 0);
+    });
+  }
   $("grab").addEventListener("click", () => setQueue(!$("dock").classList.contains("open")));
   $("listTab").addEventListener("click", () => setDrawer(true));
   onSwipe($("listTab"), (dx) => { if (dx > 20) setDrawer(true); });
   onSwipe($("drawer"), (dx) => { if (dx < -40) setDrawer(false); });
   $("drawerClose").addEventListener("click", () => setDrawer(false));
 
-  $("tabLibrary").addEventListener("click", () => setDrawerMode("library"));
-  $("tabSearch").addEventListener("click", () => setDrawerMode("search"));
   $("searchForm").addEventListener("submit", (e) => {
     e.preventDefault();
     runSearch($("searchInput").value);
   });
-
-  $("btnAdd").addEventListener("click", () => { target = null; $("filePick").click(); });
-  $("filePick").addEventListener("change", (e) => addFiles(e.target));
-  $("folderPick").addEventListener("change", (e) => addFiles(e.target));
-  $("btnPick").addEventListener("click", () => sheet("Pilih daftar", [
-    ...Object.entries(allLists()).map(([name, ids]) => [`${name} (${ids.length})`, () => { view = name; render(); }]),
-    ["+ Tambahkan playlist", newList]
-  ]));
-  $("btnImport").addEventListener("click", () => {
-    const to = Object.hasOwn(lib.playlists, view) ? view : null;
-    sheet("Impor lagu", [
-      ["Pilih file lagu", () => { target = to; $("filePick").click(); }],
-      ["Pilih folder", () => { target = to; $("folderPick").click(); }]
-    ]);
+  $("searchInput").addEventListener("input", () => {
+    searchAbort?.abort();
+    searchResults = [];
+    $("searchStatus").textContent = "";
+    $("searchStatus").hidden = true;
+    renderResults();
   });
-  $("btnManage").addEventListener("click", () => listMenu(view));
+  $("btnHome").addEventListener("click", () => {
+    $("searchInput").value = "";
+    $("searchInput").dispatchEvent(new Event("input"));
+    openFolder(null);
+  });
+  $("btnImport").addEventListener("click", () => {
+    target = Object.hasOwn(lib.playlists, view ?? "") ? view : null;
+    $("filePick").click();
+  });
 }
 
 // ---------- Init ----------
 bindEvents();
 bindExtras();
-setDrawerMode("library");
 load(current, false);
 loadThemes().finally(() => {
   bindCalibration();
